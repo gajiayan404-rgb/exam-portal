@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,6 +8,7 @@
   <link rel="icon" type="image/jpeg" href="/assets/codeaura-icon.jpg" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
+
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
@@ -53,7 +55,8 @@
         </div>
 
         <div class="text-xs text-muted" style="background:var(--surface-muted);padding:10px 12px;border-radius:8px;">
-          ℹ️ Once you start an exam, all MCQs selected by Sir will load with a countdown timer and auto-grade at the end.
+          ℹ️ Once you start an exam, all MCQs selected by Sir will load with a countdown timer and auto-grade at the
+          end.
         </div>
       </div>
 
@@ -93,7 +96,8 @@
         <span class="badge badge-neutral hidden" id="proctor-copy-pill">🔒 Copy-Paste Disabled</span>
         <span class="badge badge-warning hidden" id="proctor-speed-pill">⚡ Speed Mode Active</span>
       </div>
-      <button type="button" id="enter-fullscreen-btn" class="btn btn-secondary btn-sm hidden">⛶ Enter Fullscreen</button>
+      <button type="button" id="enter-fullscreen-btn" class="btn btn-secondary btn-sm hidden">⛶ Enter
+        Fullscreen</button>
     </div>
 
     <div class="exam-layout">
@@ -128,15 +132,21 @@
         <div class="palette-grid" id="question-palette"></div>
         <div class="stack-sm text-xs" style="border-top:1px solid var(--border);padding-top:12px;">
           <div class="flex-between">
-            <span class="flex-row"><span style="width:12px;height:12px;border-radius:3px;background:var(--success-soft);border:1.5px solid var(--success);display:inline-block;"></span> Answered</span>
+            <span class="flex-row"><span
+                style="width:12px;height:12px;border-radius:3px;background:var(--success-soft);border:1.5px solid var(--success);display:inline-block;"></span>
+              Answered</span>
             <strong id="count-answered">0</strong>
           </div>
           <div class="flex-between">
-            <span class="flex-row"><span style="width:12px;height:12px;border-radius:3px;background:var(--warning-soft);border:1.5px solid var(--warning);display:inline-block;"></span> Marked for Review</span>
+            <span class="flex-row"><span
+                style="width:12px;height:12px;border-radius:3px;background:var(--warning-soft);border:1.5px solid var(--warning);display:inline-block;"></span>
+              Marked for Review</span>
             <strong id="count-marked">0</strong>
           </div>
           <div class="flex-between">
-            <span class="flex-row"><span style="width:12px;height:12px;border-radius:3px;background:#fff;border:1.5px solid var(--border-strong);display:inline-block;"></span> Not Answered</span>
+            <span class="flex-row"><span
+                style="width:12px;height:12px;border-radius:3px;background:#fff;border:1.5px solid var(--border-strong);display:inline-block;"></span>
+              Not Answered</span>
             <strong id="count-unanswered">0</strong>
           </div>
         </div>
@@ -160,7 +170,8 @@
       <div style="font-size:40px;margin-bottom:8px;">🔒</div>
       <h2 style="margin:0 0 8px;font-size:22px;">Exam Screen Locked</h2>
       <p class="text-muted text-sm" style="margin:0 0 18px;">
-        This exam requires <strong>Locked Fullscreen Mode</strong> until you submit. Questions are hidden while outside fullscreen.
+        This exam requires <strong>Locked Fullscreen Mode</strong> until you submit. Questions are hidden while outside
+        fullscreen.
       </p>
       <button type="button" id="reenter-fullscreen-btn" class="btn btn-primary btn-lg" style="width:100%;">
         ⛶ Re-Enter Fullscreen to Continue
@@ -171,4 +182,5 @@
   <script src="/js/api.js"></script>
   <script src="/js/student.js"></script>
 </body>
+
 </html>
