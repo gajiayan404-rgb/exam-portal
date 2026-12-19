@@ -43,6 +43,11 @@ function createInitialStore() {
         baseUrl: 'https://api.cent-ai.dev/v1',
         apiKey: '',
         model: 'deepseek-v4.1-flash'
+      },
+      keepAlive: {
+        enabled: true,
+        url: '',
+        intervalMinutes: 10
       }
     },
     subjects: DEFAULT_SUBJECTS.map((s) => ({ ...s })),
@@ -174,6 +179,12 @@ class ExamStore {
             apiKey: '',
             model: 'deepseek-v4.1-flash',
             ...((parsed.settings && parsed.settings.ai) || {})
+          },
+          keepAlive: {
+            enabled: true,
+            url: '',
+            intervalMinutes: 10,
+            ...((parsed.settings && parsed.settings.keepAlive) || {})
           }
         },
         subjects: Array.isArray(parsed.subjects) && parsed.subjects.length > 0
@@ -235,6 +246,7 @@ class ExamStore {
     const s = this.data.settings;
     const e = s.email || {};
     const a = s.ai || {};
+    const k = s.keepAlive || {};
     return {
       instituteName: s.instituteName,
       teacherName: s.teacherName,
@@ -257,6 +269,11 @@ class ExamStore {
         baseUrl: a.baseUrl || 'https://api.cent-ai.dev/v1',
         model: a.model || 'deepseek-v4.1-flash',
         hasApiKey: Boolean(a.apiKey)
+      },
+      keepAlive: {
+        enabled: k.enabled !== false,
+        url: k.url || '',
+        intervalMinutes: Math.max(1, Math.min(14, Math.round(Number(k.intervalMinutes) || 10)))
       }
     };
   }
@@ -269,12 +286,21 @@ class ExamStore {
     return { ...(this.data.settings.ai || {}) };
   }
 
+  getRawKeepAliveConfig() {
+    const k = this.data.settings.keepAlive || {};
+    return {
+      enabled: k.enabled !== false,
+      url: String(k.url || '').trim(),
+      intervalMinutes: Math.max(1, Math.min(14, Math.round(Number(k.intervalMinutes) || 10)))
+    };
+  }
+
   // ---------- SETTINGS ----------
   verifyTeacherPin(pin) {
     return String(pin || '').trim() === String(this.data.settings.teacherPin);
   }
 
-  updateSettings({ instituteName, teacherName, currentPin, newPin, email, ai }) {
+  updateSettings({ instituteName, teacherName, currentPin, newPin, email, ai, keepAlive }) {
     if (instituteName && String(instituteName).trim()) {
       this.data.settings.instituteName = String(instituteName).trim().slice(0, 80);
     }
@@ -332,6 +358,32 @@ class ExamStore {
         nextAi.apiKey = String(ai.apiKey).trim();
       }
       this.data.settings.ai = nextAi;
+    }
+    if (keepAlive && typeof keepAlive === 'object') {
+      const curKa = this.data.settings.keepAlive || {};
+      let rawUrl = keepAlive.url !== undefined ? String(keepAlive.url).trim() : String(curKa.url || '').trim();
+      if (rawUrl) {
+        if (!/^https?:\/\//i.test(rawUrl)) {
+          rawUrl = `https://${rawUrl}`;
+        }
+        try {
+          const parsedUrl = new URL(rawUrl);
+          rawUrl = parsedUrl.origin;
+        } catch {
+          const err = new Error('Please enter a valid Keep-Alive URL (e.g. https://your-app.onrender.com).');
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+      const rawInt = keepAlive.intervalMinutes !== undefined
+        ? Number(keepAlive.intervalMinutes)
+        : Number(curKa.intervalMinutes);
+      const intervalMinutes = Number.isFinite(rawInt) ? Math.max(1, Math.min(14, Math.round(rawInt))) : 10;
+      this.data.settings.keepAlive = {
+        enabled: keepAlive.enabled !== undefined ? Boolean(keepAlive.enabled) : (curKa.enabled !== false),
+        url: rawUrl,
+        intervalMinutes
+      };
     }
     this.save();
     return this.getTeacherSettings();

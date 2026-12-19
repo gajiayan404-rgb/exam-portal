@@ -642,6 +642,51 @@
             </div>
           </form>
         </div>
+
+        <div class="card" style="grid-column: 1 / -1;">
+          <div class="card-header" style="margin-bottom:8px;">
+            <div>
+              <h2 class="card-title">🌐 Render 24/7 Keep-Alive (Prevent Auto Sleep)</h2>
+              <p class="card-subtitle">Keeps visiting your live Render URL every few minutes so the server stays awake and does not spin down.</p>
+            </div>
+            <span class="badge badge-neutral" id="keepalive-status-badge">Standby</span>
+          </div>
+
+          <form id="keepalive-settings-form" class="stack-md">
+            <label class="checkbox-row"
+              style="background:var(--primary-soft);padding:10px 12px;border-radius:10px;border:1px solid var(--primary-border);">
+              <input type="checkbox" id="set-keepalive-enabled" checked />
+              <span><strong>Enable Automatic Keep-Alive Self-Pinger</strong></span>
+            </label>
+
+            <div class="form-grid" style="grid-template-columns:2fr 1fr;">
+              <div class="form-group">
+                <label for="set-keepalive-url">Live Render Website URL</label>
+                <input id="set-keepalive-url" type="url" class="input"
+                  placeholder="https://your-exam-portal.onrender.com" />
+              </div>
+              <div class="form-group">
+                <label for="set-keepalive-interval">Visit Interval (1–14 mins)</label>
+                <input id="set-keepalive-interval" type="number" min="1" max="14" value="10" class="input" required />
+              </div>
+            </div>
+
+            <div id="keepalive-telemetry" class="text-xs text-muted"
+              style="background:var(--surface-muted);padding:10px 12px;border-radius:8px;">
+              Health endpoint: <code class="font-mono">/health</code> • Configure your Render URL above and click Save.
+            </div>
+
+            <div class="text-xs text-muted"
+              style="background:var(--warning-soft);border:1px solid var(--warning-border);padding:9px 12px;border-radius:8px;">
+              💡 <strong>100% Uptime Tip for Render Free Tier:</strong> Render spins down after 15 min without external traffic. Beside this built-in pinger, also point a free external monitor (like <strong>UptimeRobot</strong> / <strong>cron-job.org</strong>, OR set GitHub Variable <code class="font-mono">RENDER_URL</code> for the included <code class="font-mono">.github/workflows/keep-alive.yml</code>) to <code class="font-mono" id="keepalive-health-url-hint">https://your-site.onrender.com/health</code> so external pings wake it even after restarts!
+            </div>
+
+            <div class="flex-row">
+              <button type="submit" class="btn btn-primary">Save Keep-Alive Settings</button>
+              <button type="button" id="test-keepalive-btn" class="btn btn-secondary">📡 Ping Website Now</button>
+            </div>
+          </form>
+        </div>
       </div>
     </section>
   </main>

@@ -108,6 +108,7 @@
     const data = await apiFetch('/api/teacher/bootstrap', { auth: true });
     state.info = data.info;
     state.settings = data.settings || null;
+    state.keepAlive = data.keepAlive || null;
     state.subjects = data.subjects || [];
     state.questions = data.questions || [];
     state.exams = data.exams || [];
@@ -221,6 +222,7 @@
     document.getElementById('set-teacher').value = state.info?.teacherName || 'Sir';
     populateEmailSettings();
     populateAiSettings();
+    populateKeepAliveSettings();
 
     const directAiSubj = document.getElementById('direct-ai-subj');
     if (directAiSubj) {
@@ -287,6 +289,53 @@
     } else {
       badge.className = 'badge badge-neutral';
       badge.textContent = 'Disabled';
+    }
+  }
+
+  function populateKeepAliveSettings(kaOverride = null) {
+    const ka = kaOverride || state.keepAlive || state.settings?.keepAlive || {};
+    const urlInput = document.getElementById('set-keepalive-url');
+    const intInput = document.getElementById('set-keepalive-interval');
+    const enabledCheck = document.getElementById('set-keepalive-enabled');
+    const badge = document.getElementById('keepalive-status-badge');
+    const telemetry = document.getElementById('keepalive-telemetry');
+    const hintEl = document.getElementById('keepalive-health-url-hint');
+
+    const browserOrigin = window.location.origin || '';
+    const isOnRender = /\.onrender\.com$/i.test(window.location.hostname || '');
+    const savedUrl = ka.configuredUrl || ka.url || '';
+
+    enabledCheck.checked = ka.enabled !== false;
+    intInput.value = ka.intervalMinutes || 10;
+    urlInput.value = savedUrl || (isOnRender ? browserOrigin : '');
+
+    const targetUrl = ka.targetUrl || urlInput.value.trim();
+    const healthUrl = targetUrl ? `${targetUrl.replace(/\/+$/, '')}/health` : 'https://your-site.onrender.com/health';
+    if (hintEl) hintEl.textContent = healthUrl;
+
+    if (!enabledCheck.checked) {
+      badge.className = 'badge badge-neutral';
+      badge.textContent = 'Paused';
+    } else if (targetUrl) {
+      badge.className = 'badge badge-success';
+      badge.textContent = `Active (${ka.intervalMinutes || 10}m)`;
+    } else {
+      badge.className = 'badge badge-warning';
+      badge.textContent = 'Needs Render URL';
+    }
+
+    if (telemetry) {
+      const parts = [`Target: ${healthUrl}`];
+      if (ka.lastPingAt) {
+        const resLabel = ka.lastPingOk
+          ? `OK (${ka.lastPingStatus}, ${ka.lastPingLatencyMs}ms)`
+          : `Failed (${ka.lastPingError || ka.lastPingStatus})`;
+        parts.push(`Last Ping: ${formatDateTime(ka.lastPingAt)} — ${resLabel}`);
+        parts.push(`Total Pings: ${ka.totalPings || 0}`);
+      } else {
+        parts.push('No external pings sent yet in this server run.');
+      }
+      telemetry.textContent = parts.join('  •  ');
     }
   }
 
@@ -2267,6 +2316,57 @@ EXP: The <a> anchor tag creates hyperlinks."></textarea>
     } finally {
       btn.disabled = false;
       btn.textContent = '🧪 Verify AI Connection';
+    }
+  });
+
+  function collectKeepAlivePayload() {
+    return {
+      enabled: document.getElementById('set-keepalive-enabled').checked,
+      url: document.getElementById('set-keepalive-url').value.trim(),
+      intervalMinutes: Math.max(1, Math.min(14, Number(document.getElementById('set-keepalive-interval').value) || 10))
+    };
+  }
+
+  document.getElementById('keepalive-settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/teacher/settings', {
+        method: 'PUT',
+        auth: true,
+        body: { keepAlive: collectKeepAlivePayload() }
+      });
+      state.settings = res.settings;
+      if (res.keepAlive) state.keepAlive = res.keepAlive;
+      populateKeepAliveSettings(res.keepAlive || res.settings?.keepAlive);
+      showToast('Keep-Alive settings saved!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('test-keepalive-btn').addEventListener('click', async () => {
+    const btn = document.getElementById('test-keepalive-btn');
+    btn.disabled = true;
+    btn.textContent = 'Pinging...';
+    try {
+      const payload = collectKeepAlivePayload();
+      const res = await apiFetch('/api/teacher/keepalive/ping', {
+        method: 'POST',
+        auth: true,
+        body: { url: payload.url }
+      });
+      populateKeepAliveSettings(res.keepAlive);
+      if (res.keepAlive) state.keepAlive = res.keepAlive;
+      showToast(`Live site responded HTTP ${res.status} in ${res.latencyMs}ms!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+      try {
+        const st = await apiFetch('/api/teacher/keepalive/status', { auth: true });
+        if (st.keepAlive) populateKeepAliveSettings(st.keepAlive);
+      } catch {}
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📡 Ping Website Now';
     }
   });
 

@@ -19,6 +19,161 @@ const SECRET_PATH = path.join(DATA_DIR, '.session-secret');
 const sseClients = new Set();
 const activeAiPoolJobs = new Map();
 
+let autoDetectedPublicUrl = '';
+let keepAliveTimer = null;
+const keepAliveState = {
+  lastPingAt: null,
+  lastPingOk: null,
+  lastPingStatus: null,
+  lastPingLatencyMs: null,
+  lastPingError: '',
+  totalPings: 0,
+  targetUrl: ''
+};
+
+function isLocalOrPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (!h) return true;
+  if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0' || h.endsWith('.local')) {
+    return true;
+  }
+  if (/^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(h)) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeKeepAliveBaseUrl(rawUrl) {
+  let clean = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  if (!/^https?:\/\//i.test(clean)) clean = `https://${clean}`;
+  try {
+    const parsed = new URL(clean);
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+function resolveKeepAliveTargetUrl(overrideUrl = '') {
+  const cfg = store.getRawKeepAliveConfig();
+  const candidates = [
+    overrideUrl,
+    process.env.KEEP_ALIVE_URL,
+    cfg.url,
+    process.env.RENDER_EXTERNAL_URL,
+    autoDetectedPublicUrl
+  ];
+  for (const cand of candidates) {
+    const origin = normalizeKeepAliveBaseUrl(cand);
+    if (!origin) continue;
+    try {
+      const host = new URL(origin).hostname;
+      if (!isLocalOrPrivateHost(host)) {
+        return origin;
+      }
+    } catch {}
+  }
+  return '';
+}
+
+function getKeepAliveStatus() {
+  const cfg = store.getRawKeepAliveConfig();
+  const targetUrl = resolveKeepAliveTargetUrl();
+  return {
+    enabled: cfg.enabled,
+    configuredUrl: cfg.url,
+    targetUrl,
+    healthUrl: targetUrl ? `${targetUrl}/health` : '',
+    envRenderUrl: process.env.RENDER_EXTERNAL_URL || process.env.KEEP_ALIVE_URL || '',
+    intervalMinutes: cfg.intervalMinutes,
+    lastPingAt: keepAliveState.lastPingAt,
+    lastPingOk: keepAliveState.lastPingOk,
+    lastPingStatus: keepAliveState.lastPingStatus,
+    lastPingLatencyMs: keepAliveState.lastPingLatencyMs,
+    lastPingError: keepAliveState.lastPingError,
+    totalPings: keepAliveState.totalPings
+  };
+}
+
+async function pingKeepAliveTarget({ overrideUrl = '', allowLocal = false } = {}) {
+  const cfg = store.getRawKeepAliveConfig();
+  let targetBase = resolveKeepAliveTargetUrl(overrideUrl);
+  if (!targetBase && allowLocal && overrideUrl) {
+    targetBase = normalizeKeepAliveBaseUrl(overrideUrl);
+  }
+  if (!targetBase) {
+    return {
+      ok: false,
+      skipped: true,
+      error: 'No public Render URL configured yet (save https://your-site.onrender.com in Keep-Alive settings or set RENDER_EXTERNAL_URL).'
+    };
+  }
+
+  const targetEndpoint = `${targetBase}/health`;
+  const startedAt = Date.now();
+  try {
+    const res = await fetch(targetEndpoint, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'CodeAura-KeepAlive/1.0',
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+    const latencyMs = Date.now() - startedAt;
+    keepAliveState.lastPingAt = new Date().toISOString();
+    keepAliveState.lastPingOk = res.ok;
+    keepAliveState.lastPingStatus = res.status;
+    keepAliveState.lastPingLatencyMs = latencyMs;
+    keepAliveState.lastPingError = res.ok ? '' : `HTTP ${res.status}`;
+    keepAliveState.totalPings += 1;
+    keepAliveState.targetUrl = targetBase;
+    return {
+      ok: res.ok,
+      status: res.status,
+      latencyMs,
+      healthUrl: targetEndpoint
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    keepAliveState.lastPingAt = new Date().toISOString();
+    keepAliveState.lastPingOk = false;
+    keepAliveState.lastPingStatus = 0;
+    keepAliveState.lastPingLatencyMs = latencyMs;
+    keepAliveState.lastPingError = err.message || 'Network error';
+    keepAliveState.totalPings += 1;
+    keepAliveState.targetUrl = targetBase;
+    return {
+      ok: false,
+      status: 0,
+      latencyMs,
+      healthUrl: targetEndpoint,
+      error: keepAliveState.lastPingError
+    };
+  }
+}
+
+function rescheduleKeepAlive() {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
+  const cfg = store.getRawKeepAliveConfig();
+  if (!cfg.enabled) return;
+
+  const intervalMs = Math.max(60 * 1000, cfg.intervalMinutes * 60 * 1000);
+  keepAliveTimer = setInterval(() => {
+    const target = resolveKeepAliveTargetUrl();
+    if (target) {
+      pingKeepAliveTarget().catch(() => {});
+    }
+  }, intervalMs);
+  if (typeof keepAliveTimer.unref === 'function') {
+    keepAliveTimer.unref();
+  }
+}
+
 async function ensureDailyAiPoolForExam(examId, { forceFresh = false } = {}) {
   const aiCfg = store.getRawAiConfig();
   if (!aiCfg.enabled || !aiCfg.baseUrl || !aiCfg.apiKey) {
@@ -374,6 +529,18 @@ async function handleApi(req, res, url) {
   const method = req.method.toUpperCase();
 
   try {
+    // --- Health & Keep-Alive Probe ---
+    if (method === 'GET' && (pathname === '/api/health' || pathname === '/health')) {
+      return sendJson(res, 200, {
+        ok: true,
+        status: 'live',
+        service: 'codeaura-exam-portal',
+        uptimeSeconds: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString(),
+        keepAlive: getKeepAliveStatus()
+      });
+    }
+
     // --- SSE Live Events ---
     if (method === 'GET' && pathname === '/api/events') {
       res.writeHead(200, {
@@ -515,6 +682,7 @@ async function handleApi(req, res, url) {
             lanUrls: getLanUrls(PORT)
           },
           settings: store.getTeacherSettings(),
+          keepAlive: getKeepAliveStatus(),
           subjects: store.listSubjects(),
           questions: store.listQuestions(),
           exams: store.listExamsTeacher(),
@@ -525,8 +693,23 @@ async function handleApi(req, res, url) {
       if (method === 'PUT' && pathname === '/api/teacher/settings') {
         const body = await readJsonBody(req);
         const updated = store.updateSettings(body);
+        rescheduleKeepAlive();
         broadcastEvent('info-updated', store.getPublicInfo());
-        return sendJson(res, 200, { settings: updated });
+        return sendJson(res, 200, { settings: updated, keepAlive: getKeepAliveStatus() });
+      }
+
+      if (method === 'GET' && pathname === '/api/teacher/keepalive/status') {
+        return sendJson(res, 200, { keepAlive: getKeepAliveStatus() });
+      }
+
+      if (method === 'POST' && pathname === '/api/teacher/keepalive/ping') {
+        const body = await readJsonBody(req);
+        const overrideUrl = String(body.url || '').trim();
+        const result = await pingKeepAliveTarget({ overrideUrl, allowLocal: false });
+        return sendJson(res, result.ok ? 200 : 400, {
+          ...result,
+          keepAlive: getKeepAliveStatus()
+        });
       }
 
       if (method === 'POST' && pathname === '/api/teacher/email/test') {
@@ -857,8 +1040,31 @@ async function handleApi(req, res, url) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const hostHeader = String(req.headers.host || '').trim();
+  if (!autoDetectedPublicUrl && hostHeader) {
+    const hostnameOnly = hostHeader.split(':')[0];
+    if (!isLocalOrPrivateHost(hostnameOnly)) {
+      const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https' || hostnameOnly.endsWith('.onrender.com')
+        ? 'https'
+        : 'http';
+      autoDetectedPublicUrl = `${proto}://${hostHeader}`;
+    }
+  }
+
+  const url = new URL(req.url, `http://${hostHeader || 'localhost'}`);
   const pathname = url.pathname;
+
+  if (pathname === '/health') {
+    sendJson(res, 200, {
+      ok: true,
+      status: 'live',
+      service: 'codeaura-exam-portal',
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+      keepAlive: getKeepAliveStatus()
+    });
+    return;
+  }
 
   if (pathname.startsWith('/api/')) {
     handleApi(req, res, url);
@@ -914,4 +1120,15 @@ server.listen(PORT, HOST, () => {
   console.log('   Default Teacher PIN: 1234 (Change inside Settings)');
   console.log('=======================================================');
   console.log('');
+
+  rescheduleKeepAlive();
+  const initialKaTarget = resolveKeepAliveTargetUrl();
+  if (initialKaTarget && store.getRawKeepAliveConfig().enabled) {
+    const bootTimer = setTimeout(() => {
+      pingKeepAliveTarget().catch(() => {});
+    }, 30000);
+    if (typeof bootTimer.unref === 'function') {
+      bootTimer.unref();
+    }
+  }
 });
